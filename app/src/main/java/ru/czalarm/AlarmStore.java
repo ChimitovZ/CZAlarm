@@ -36,6 +36,12 @@ final class AlarmStore {
                         row.getInt("hour"), row.getInt("minute"), row.getInt("days"),
                         row.getInt("interval"), row.getBoolean("enabled"));
                 if (row.has("firedDate")) alarm.firedDate = LocalDate.parse(row.getString("firedDate"));
+                JSONArray skippedDates = row.optJSONArray("skippedDates");
+                if (skippedDates != null) {
+                    for (int j = 0; j < skippedDates.length(); j++) {
+                        alarm.skippedDates.add(LocalDate.parse(skippedDates.getString(j)));
+                    }
+                }
                 alarm.snoozeAt = row.optLong("snoozeAt");
                 alarm.armedAt = row.optLong("armedAt");
                 alarms.add(alarm);
@@ -56,6 +62,11 @@ final class AlarmStore {
                         .put("interval", alarm.interval).put("enabled", alarm.enabled)
                         .put("snoozeAt", alarm.snoozeAt).put("armedAt", alarm.armedAt);
                 if (alarm.firedDate != null) row.put("firedDate", alarm.firedDate.toString());
+                if (!alarm.skippedDates.isEmpty()) {
+                    JSONArray skippedDates = new JSONArray();
+                    for (LocalDate day : alarm.skippedDates) skippedDates.put(day.toString());
+                    row.put("skippedDates", skippedDates);
+                }
                 list.put(row);
             }
         } catch (JSONException e) {

@@ -3,6 +3,8 @@ package ru.czalarm;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 final class Alarm {
@@ -16,6 +18,7 @@ final class Alarm {
     int interval;
     boolean enabled;
     LocalDate firedDate;
+    final Set<LocalDate> skippedDates = new HashSet<>();
     long snoozeAt;
     long armedAt;
 
@@ -40,6 +43,21 @@ final class Alarm {
         return snoozeAt;
     }
 
+    boolean skipUpcoming(long at, long now, ZoneId zone) {
+        if (!enabled || at <= now || at != armedAt) return false;
+        if (at == snoozeAt) {
+            snoozeAt = 0;
+            if (days == 0) enabled = false;
+        } else if (days == 0) {
+            enabled = false;
+        } else {
+            LocalDate today = dayOf(now, zone);
+            skippedDates.removeIf(day -> day.isBefore(today));
+            skippedDates.add(dayOf(at, zone));
+        }
+        return true;
+    }
+
     void startRinging(long scheduled, long now, ZoneId zone) {
         if (scheduled != snoozeAt) firedDate = dayOf(scheduled, zone);
         // Keep a repeat scheduled even when nobody touches the ringing screen.
@@ -59,10 +77,12 @@ final class Alarm {
     private long nextRegular(long now, ZoneId zone) {
         if (days == 0 && firedDate != null) return 0;
         LocalDate today = dayOf(now, zone);
-        for (int offset = 0; offset <= 7; offset++) {
+        // A weekly alarm may need one extra week for each excluded date.
+        long searchDays = 7L * (skippedDates.size() + (firedDate == null ? 1 : 2));
+        for (long offset = 0; offset <= searchDays; offset++) {
             LocalDate day = today.plusDays(offset);
             int flag = 1 << (day.getDayOfWeek().getValue() - 1);
-            if (day.equals(firedDate) || (days != 0 && (days & flag) == 0)) continue;
+            if (day.equals(firedDate) || skippedDates.contains(day) || (days != 0 && (days & flag) == 0)) continue;
             long time = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli();
             if (time > now) return time;
         }

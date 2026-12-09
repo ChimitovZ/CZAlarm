@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     onEdit = ::editAlarm,
                     onToggle = ::toggleAlarm,
+                    onSkip = ::skipAlarm,
                     onSound = { startActivity(Intent(this, SoundSettingsActivity::class.java)) },
                     onUpdates = { startActivity(Intent(this, UpdateActivity::class.java)) },
                 )
@@ -105,6 +106,12 @@ class MainActivity : ComponentActivity() {
         scheduler.update(
             Alarm(alarm.id, alarm.label, alarm.hour, alarm.minute, alarm.days, alarm.interval, enabled)
         )
+    }
+
+    private fun skipAlarm(alarm: Alarm) {
+        val skipped = scheduler.skipUpcoming(alarm.id, alarm.armedAt)
+        refreshScreen()
+        if (skipped) Toast.makeText(this, "Звонок пропущен", Toast.LENGTH_SHORT).show()
     }
 
     private fun permissionPrompt(): PermissionPrompt? {

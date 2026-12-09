@@ -64,11 +64,22 @@ final class AlarmScheduler {
                 updated.snoozeAt = 0;
                 if (updated.enabled) updated.firedDate = null;
                 RingService.remove(updated.id);
+            } else {
+                updated.skippedDates.addAll(previous.skippedDates);
             }
             alarms.set(alarms.indexOf(previous), updated);
         }
         arm(updated);
         save(alarms);
+    }
+
+    boolean skipUpcoming(String id, long at) {
+        List<Alarm> alarms = load();
+        Alarm alarm = AlarmStore.find(alarms, id);
+        if (alarm == null || !alarm.skipUpcoming(at, System.currentTimeMillis(), ZoneId.systemDefault())) return false;
+        arm(alarm);
+        save(alarms);
+        return true;
     }
 
     void delete(String id) {

@@ -102,6 +102,7 @@ internal fun AlarmScreen(
     state: AlarmScreenState,
     onEdit: (Alarm?) -> Unit,
     onToggle: (Alarm, Boolean) -> Unit,
+    onSkip: (Alarm) -> Unit,
     onSound: () -> Unit,
     onUpdates: () -> Unit,
 ) {
@@ -127,7 +128,7 @@ internal fun AlarmScreen(
                         }
                     }
                     item(key = "next") {
-                        NextAlarmCard(state, onEdit)
+                        NextAlarmCard(state, onEdit, onSkip)
                     }
                     item(key = "list-header") {
                         Row(
@@ -222,7 +223,7 @@ private fun AlarmHeader(today: LocalDate, onSound: () -> Unit, onUpdates: () -> 
 }
 
 @Composable
-private fun NextAlarmCard(state: AlarmScreenState, onEdit: (Alarm) -> Unit) {
+private fun NextAlarmCard(state: AlarmScreenState, onEdit: (Alarm) -> Unit, onSkip: (Alarm) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val next = state.nextAlarm
     Card(
@@ -273,7 +274,18 @@ private fun NextAlarmCard(state: AlarmScreenState, onEdit: (Alarm) -> Unit) {
                         letterSpacing = (-2).sp,
                     )
                     Text("$day · ${next.label}", style = MaterialTheme.typography.titleSmall)
-                    Countdown(next.armedAt, state)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            Countdown(next.armedAt, state)
+                        }
+                        FilledTonalButton(onClick = { onSkip(next) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Text("Пропустить", textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             }
         }
@@ -309,7 +321,6 @@ private fun Countdown(at: Long, state: AlarmScreenState) {
         }
     }
     Surface(
-        modifier = Modifier.padding(top = 8.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
@@ -410,7 +421,9 @@ private fun WeekStrip(alarms: List<Alarm>, today: LocalDate) {
             Ui.DAYS.forEachIndexed { index, weekday ->
                 val date = monday.plusDays(index.toLong())
                 val isToday = date == today
-                val hasAlarm = alarms.any { it.enabled && date != it.firedDate && (it.days and (1 shl index)) != 0 }
+                val hasAlarm = alarms.any {
+                    it.enabled && date != it.firedDate && date !in it.skippedDates && (it.days and (1 shl index)) != 0
+                }
                 Column(
                     modifier = Modifier.weight(1f)
                         .background(if (isToday) colors.primary else Color.Transparent, RoundedCornerShape(12.dp))
