@@ -19,6 +19,15 @@ final class AlarmStore {
                 .getSharedPreferences("alarms", Context.MODE_PRIVATE);
     }
 
+    LocalDate resumeDate() {
+        String value = prefs.getString("resumeDate", null);
+        return value == null ? null : LocalDate.parse(value);
+    }
+
+    void setResumeDate(LocalDate date) {
+        prefs.edit().putString("resumeDate", date == null ? null : date.toString()).apply();
+    }
+
     List<Alarm> read() {
         String saved = prefs.getString("list", null);
         List<Alarm> alarms = new ArrayList<>();

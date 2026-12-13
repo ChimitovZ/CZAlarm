@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 
 import java.time.ZoneId;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -33,7 +34,27 @@ final class AlarmScheduler {
         return store.read();
     }
 
+    LocalDate vacation() {
+        LocalDate resume = store.resumeDate();
+        return resume != null && resume.isAfter(LocalDate.now()) ? resume : null;
+    }
+
+    void setVacation(LocalDate resume) {
+        store.setResumeDate(resume);
+        List<Alarm> alarms = load();
+        for (Alarm alarm : alarms) {
+            if (resume != null) {
+                RingService.remove(alarm.id);
+                if (alarm.snoozeAt != 0) alarm.dismiss();
+            }
+            arm(alarm);
+        }
+        save(alarms);
+    }
+
     void restore(boolean rearm) {
+        LocalDate resume = store.resumeDate();
+        if (resume != null && !resume.isAfter(LocalDate.now())) store.setResumeDate(null);
         List<Alarm> alarms = load();
         boolean changed = false;
         boolean allowed = canSchedule();
@@ -82,6 +103,16 @@ final class AlarmScheduler {
         return true;
     }
 
+    boolean undoSkip(Alarm before) {
+        List<Alarm> alarms = load();
+        Alarm alarm = AlarmStore.find(alarms, before.id);
+        if (alarm == null || !canSchedule()
+                || !alarm.undoSkip(before, System.currentTimeMillis(), ZoneId.systemDefault())) return false;
+        arm(alarm);
+        save(alarms);
+        return alarm.armedAt == before.armedAt;
+    }
+
     void delete(String id) {
         List<Alarm> alarms = load();
         Alarm alarm = AlarmStore.find(alarms, id);
@@ -102,16 +133,15 @@ final class AlarmScheduler {
         return true;
     }
 
-    void resolve(Set<String> ids, boolean snooze) {
+    void resolve(Set<String> ids, boolean snooze, int minutes) {
         List<Alarm> alarms = load();
         long now = System.currentTimeMillis();
-        ZoneId zone = ZoneId.systemDefault();
         for (Alarm alarm : alarms) {
             if (!alarm.enabled || !ids.contains(alarm.id)) continue;
             if (snooze) {
-                alarm.postpone(now);
+                alarm.postpone(now, minutes == 0 ? alarm.interval : minutes);
             } else {
-                alarm.dismissToday(now, zone);
+                alarm.dismiss();
             }
             arm(alarm);
         }
@@ -120,18 +150,29 @@ final class AlarmScheduler {
 
     private void arm(Alarm alarm) {
         long now = System.currentTimeMillis();
-        long next = alarm.next(now, ZoneId.systemDefault());
+        long next = alarm.next(now, ZoneId.systemDefault(), store.resumeDate());
         cancel(alarm);
         if (next == 0 || !canSchedule()) return;
-        PendingIntent operation = operation(alarm.id, next, 0);
+        if (schedule(alarm.id, next, now)) alarm.armedAt = next;
+    }
+
+    boolean scheduleTest() {
+        long now = System.currentTimeMillis();
+        return canSchedule() && schedule(RingService.TEST_ID, now + 10_000, now);
+    }
+
+    private boolean schedule(String id, long next, long now) {
+        // A second diagnostic request replaces the pending check.
+        PendingIntent operation = operation(id, RingService.TEST_ID.equals(id) ? 0 : next, 0);
         Intent show = new Intent(context, MainActivity.class);
         PendingIntent showIntent = PendingIntent.getActivity(context, 0, show, PendingIntent.FLAG_IMMUTABLE);
         try {
             manager.setAlarmClock(new AlarmManager.AlarmClockInfo(Math.max(now + 250, next), showIntent),
                     operation);
-            alarm.armedAt = next;
+            return true;
         } catch (SecurityException revoked) {
             operation.cancel();
+            return false;
         }
     }
 

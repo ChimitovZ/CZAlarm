@@ -26,6 +26,9 @@ public final class RingActivity extends Activity {
     private String session;
     private TextView label;
     private TextView interval;
+    private TextView snoozeButton;
+    private TextView dismissButton;
+    private LinearLayout choices;
     private AlertDialog confirmation;
 
     private final BroadcastReceiver changes = new BroadcastReceiver() {
@@ -37,6 +40,7 @@ public final class RingActivity extends Activity {
 
     @Override
     public void onCreate(Bundle saved) {
+        Ui.applyTheme(this);
         super.onCreate(saved);
         session = getIntent().getStringExtra("session");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -66,7 +70,7 @@ public final class RingActivity extends Activity {
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("HH:mm");
         clock.setFormat24Hour("HH:mm");
-        clock.setTextColor(PINE);
+        clock.setTextColor(tone(this, PINE));
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setLetterSpacing(-0.055f);
         clock.setIncludeFontPadding(false);
@@ -81,20 +85,36 @@ public final class RingActivity extends Activity {
         body.addView(day, -1, -2);
         space(body, 40);
 
-        TextView snooze = button(this, "Отложить", PINE, WHITE, 19);
-        snooze.setTextSize(23);
-        snooze.setMinHeight(dp(this, 70));
-        snooze.setOnClickListener(view -> snooze());
-        body.addView(snooze, -1, -2);
+        snoozeButton = button(this, "Отложить", PINE, WHITE, 19);
+        snoozeButton.setTextSize(23);
+        snoozeButton.setMinHeight(dp(this, 70));
+        snoozeButton.setOnClickListener(view -> snooze());
+        body.addView(snoozeButton, -1, -2);
         space(body, 6);
         interval = text(this, "", 14, MUTED, "sans-serif");
         interval.setGravity(Gravity.CENTER);
         body.addView(interval, -1, -2);
         space(body, 12);
-        TextView dismiss = button(this, "Выключить", Color.TRANSPARENT, MUTED, 13);
-        dismiss.setTextSize(15);
-        dismiss.setOnClickListener(view -> confirmDismiss());
-        body.addView(dismiss, -2, -2);
+        choices = new LinearLayout(this);
+        for (int minutes : new int[]{5, 10, 15, 30}) {
+            TextView choice = button(this, minutes + " мин", SAGE, PINE, 13);
+            choice.setContentDescription("Отложить на " + minutes + " минут");
+            padding(choice, 2, 8, 2, 8);
+            choice.setOnClickListener(v -> {
+                RingService.snooze(session, minutes);
+                close();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            params.setMarginStart(dp(this, 3));
+            params.setMarginEnd(dp(this, 3));
+            choices.addView(choice, params);
+        }
+        body.addView(choices, -1, -2);
+        space(body, 12);
+        dismissButton = button(this, "Выключить", Color.TRANSPARENT, MUTED, 13);
+        dismissButton.setTextSize(15);
+        dismissButton.setOnClickListener(view -> confirmDismiss());
+        body.addView(dismissButton, -2, -2);
         attach(this, screen);
     }
 
@@ -125,16 +145,28 @@ public final class RingActivity extends Activity {
             close();
             return;
         }
+        boolean test = RingService.TEST_ID.equals(alarm.id);
+        int visibility = test ? android.view.View.GONE : android.view.View.VISIBLE;
+        snoozeButton.setVisibility(visibility);
+        choices.setVisibility(visibility);
+        interval.setVisibility(visibility);
+        dismissButton.setText(test ? "Завершить проверку" : "Выключить");
         boolean multiple = RingService.hasMultiple();
         label.setText(multiple ? "Будильники звонят" : alarm.label);
         interval.setText(multiple ? "Каждый повторится через свой интервал" : "Через " + alarm.interval + " мин");
     }
 
     private void confirmDismiss() {
+        Alarm alarm = RingService.current();
+        if (alarm != null && RingService.TEST_ID.equals(alarm.id)) {
+            RingService.dismiss(session);
+            close();
+            return;
+        }
         confirmation = new AlertDialog.Builder(this)
-                .setTitle("Выключить на сегодня?")
-                .setMessage(RingService.hasMultiple() ? "Сегодня эти сигналы больше не повторятся."
-                        : "Сегодня этот сигнал больше не повторится.")
+                .setTitle("Выключить сигнал?")
+                .setMessage(RingService.hasMultiple() ? "Повторы текущих сигналов прекратятся."
+                        : "Повторы текущего сигнала прекратятся.")
                 .setOnKeyListener((dialog, key, event) -> handleVolume(event))
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Выключить", (dialog, choice) -> {

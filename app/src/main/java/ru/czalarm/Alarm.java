@@ -36,9 +36,10 @@ final class Alarm {
         return new Alarm(UUID.randomUUID().toString(), label, hour, minute, days, interval, true);
     }
 
-    long next(long now, ZoneId zone) {
+    long next(long now, ZoneId zone, LocalDate resume) {
         if (!enabled) return 0;
-        long regular = nextRegular(now, zone);
+        long regular = nextRegular(now, zone, resume);
+        if (resume != null && dayOf(now, zone).isBefore(resume)) return regular;
         if (snoozeAt == 0 || (regular != 0 && regular < snoozeAt)) return regular;
         return snoozeAt;
     }
@@ -58,6 +59,20 @@ final class Alarm {
         return true;
     }
 
+    boolean undoSkip(Alarm before, long now, ZoneId zone) {
+        if (!before.enabled || !id.equals(before.id) || before.armedAt <= now || hour != before.hour
+                || minute != before.minute || days != before.days || enabled != (days != 0)
+                || !java.util.Objects.equals(firedDate, before.firedDate)) return false;
+        if (before.armedAt == before.snoozeAt) {
+            if (snoozeAt != 0) return false;
+            snoozeAt = before.snoozeAt;
+        } else if (days != 0 && !skippedDates.remove(dayOf(before.armedAt, zone))) {
+            return false;
+        }
+        enabled = true;
+        return true;
+    }
+
     void startRinging(long scheduled, long now, ZoneId zone) {
         if (scheduled != snoozeAt) firedDate = dayOf(scheduled, zone);
         // Keep a repeat scheduled even when nobody touches the ringing screen.
@@ -65,18 +80,23 @@ final class Alarm {
     }
 
     void postpone(long now) {
-        snoozeAt = now + interval * 60_000L;
+        postpone(now, interval);
     }
 
-    void dismissToday(long now, ZoneId zone) {
+    void postpone(long now, int minutes) {
+        snoozeAt = now + minutes * 60_000L;
+    }
+
+    void dismiss() {
+        // A snooze belongs to the original occurrence, even across midnight.
         snoozeAt = 0;
-        firedDate = dayOf(now, zone);
         if (days == 0) enabled = false;
     }
 
-    private long nextRegular(long now, ZoneId zone) {
+    private long nextRegular(long now, ZoneId zone, LocalDate resume) {
         if (days == 0 && firedDate != null) return 0;
         LocalDate today = dayOf(now, zone);
+        if (resume != null && resume.isAfter(today)) today = resume;
         // A weekly alarm may need one extra week for each excluded date.
         long searchDays = 7L * (skippedDates.size() + (firedDate == null ? 1 : 2));
         for (long offset = 0; offset <= searchDays; offset++) {

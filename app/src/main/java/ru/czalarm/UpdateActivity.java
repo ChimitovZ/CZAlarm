@@ -39,6 +39,7 @@ public final class UpdateActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle saved) {
+        Ui.applyTheme(this);
         super.onCreate(saved);
         try {
             currentVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;

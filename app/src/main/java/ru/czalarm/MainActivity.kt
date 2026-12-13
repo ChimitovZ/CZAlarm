@@ -2,6 +2,12 @@ package ru.czalarm
 
 import android.Manifest
 import android.app.NotificationManager
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.media.AudioManager
+import android.os.PowerManager
+import java.time.Instant
+import java.time.ZoneId
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -25,6 +31,7 @@ import androidx.core.content.edit
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
+    private var skippedAlarm: Alarm? = null
     private lateinit var scheduler: AlarmScheduler
     private var screenState by mutableStateOf<AlarmScreenState?>(null)
     private val notificationPermission = registerForActivityResult(
@@ -39,11 +46,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Ui.applyTheme(this)
         super.onCreate(savedInstanceState)
         scheduler = AlarmScheduler(this)
         RingService.ensureChannel(this)
-        val lightBars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
+        val bars = if (Ui.dark(this)) SystemBarStyle.dark(Color.TRANSPARENT)
+            else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         setContent {
             screenState?.let { state ->
                 AlarmScreen(
@@ -51,6 +60,14 @@ class MainActivity : ComponentActivity() {
                     onEdit = ::editAlarm,
                     onToggle = ::toggleAlarm,
                     onSkip = ::skipAlarm,
+                    onUndo = ::undoSkip,
+                    onExpire = {
+                        skippedAlarm = null
+                        refreshScreen()
+                    },
+                    onVacation = ::vacation,
+                    onTheme = ::chooseTheme,
+                    onDiagnostics = ::diagnostics,
                     onSound = { startActivity(Intent(this, SoundSettingsActivity::class.java)) },
                     onUpdates = { startActivity(Intent(this, UpdateActivity::class.java)) },
                 )
@@ -95,7 +112,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshScreen() {
-        screenState = AlarmScreenState(scheduler.load(), LocalDate.now(), permissionPrompt())
+        screenState = AlarmScreenState(
+            scheduler.load(), LocalDate.now(), permissionPrompt(), scheduler.vacation(), skippedAlarm
+        )
     }
 
     private fun editAlarm(alarm: Alarm?) {
@@ -109,9 +128,103 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun skipAlarm(alarm: Alarm) {
-        val skipped = scheduler.skipUpcoming(alarm.id, alarm.armedAt)
+        if (scheduler.skipUpcoming(alarm.id, alarm.armedAt)) skippedAlarm = alarm
         refreshScreen()
-        if (skipped) Toast.makeText(this, "Звонок пропущен", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun undoSkip(alarm: Alarm) {
+        if (!scheduler.undoSkip(alarm)) {
+            Toast.makeText(this, "Не удалось восстановить звонок. Проверьте расписание", Toast.LENGTH_LONG).show()
+        }
+        skippedAlarm = null
+        refreshScreen()
+    }
+
+    private fun chooseTheme() {
+        AlertDialog.Builder(this).setTitle("Тема")
+            .setSingleChoiceItems(arrayOf("Как в системе", "Светлая", "Тёмная"), Ui.themeMode(this)) { dialog, mode ->
+                dialog.dismiss()
+                Ui.setThemeMode(this, mode)
+                recreate()
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun vacation() {
+        val tomorrow = LocalDate.now().plusDays(1)
+        val current = scheduler.vacation()
+        val initial = current ?: tomorrow
+        val dialog = AlertDialog.Builder(this).setTitle("Режим отпуска")
+            .setMessage(
+                "Выберите первый день, когда будильники снова должны звонить. " +
+                    "Разовые сигналы перенесутся на этот день. Текущие звонки и повторы прекратятся."
+            )
+            .setPositiveButton("Выбрать дату") { _, _ ->
+                DatePickerDialog(this, { _, year, month, day ->
+                    val date = LocalDate.of(year, month + 1, day)
+                    if (date > LocalDate.now()) {
+                        skippedAlarm = null
+                        scheduler.setVacation(date)
+                        refreshScreen()
+                    }
+                }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+                    datePicker.minDate = tomorrow.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.show()
+            }.setNegativeButton("Назад", null)
+        if (current != null) dialog.setNeutralButton("Завершить отпуск") { _, _ ->
+            skippedAlarm = null
+            scheduler.setVacation(null)
+            refreshScreen()
+        }
+        dialog.show()
+    }
+
+    private fun diagnostics() {
+        val manager = getSystemService(NotificationManager::class.java)
+        val audio = getSystemService(AudioManager::class.java)
+        val power = getSystemService(PowerManager::class.java)
+        val volume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val alarms = scheduler.load().filter { it.enabled }
+        val next = alarms.minOfOrNull { it.armedAt }
+        val overlayAllowed = Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this)
+        val schedule = when {
+            next == null -> "Нет включённых будильников"
+            !scheduler.canSchedule() || next <= System.currentTimeMillis() -> "Проверьте расписание и разрешения"
+            else -> {
+                val time = Instant.ofEpochMilli(next).atZone(ZoneId.systemDefault())
+                "По расписанию · ${Ui.date(time.toLocalDate())}, ${Ui.time(time.hour, time.minute)}"
+            }
+        }
+        val report = listOf(
+            if (scheduler.canSchedule()) "Точные будильники разрешены" else "Нет разрешения на точные будильники",
+            when {
+                !manager.areNotificationsEnabled() -> "Уведомления отключены"
+                RingService.ensureChannel(this).importance < NotificationManager.IMPORTANCE_HIGH ->
+                    "Уведомления сигнала ограничены"
+                else -> "Уведомления включены"
+            },
+            if (needsFullScreenPermission(manager)) "Полноэкранный показ запрещён" else "Полноэкранный показ разрешён",
+            if (overlayAllowed) "Показ поверх приложений разрешён" else "Показ поверх приложений ограничен",
+            when {
+                audio.isStreamMute(AudioManager.STREAM_ALARM) || volume == 0 -> "Звук будильника выключен"
+                volume * 4 <= max -> "Низкая громкость · $volume из $max"
+                else -> "Громкость будильника · $volume из $max"
+            },
+            if (power.isIgnoringBatteryOptimizations(packageName)) "Оптимизация батареи отключена"
+                else "Оптимизация батареи включена",
+            schedule,
+            "Проверка работает и в отпуске. При совпадении с будильником прозвучит обычный сигнал."
+        )
+        AlertDialog.Builder(this).setTitle("Диагностика будильника")
+            .setMessage(report.joinToString("\n\n"))
+            .setPositiveButton("Проверить через 10 секунд") { _, _ ->
+                val message = when {
+                    RingService.session() != null -> "Сначала завершите текущий звонок"
+                    scheduler.scheduleTest() -> "Проверка через 10 секунд. Можно заблокировать экран"
+                    else -> "Не удалось запланировать проверку. Разрешите точные будильники"
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }.setNegativeButton("Закрыть", null).show()
     }
 
     private fun permissionPrompt(): PermissionPrompt? {

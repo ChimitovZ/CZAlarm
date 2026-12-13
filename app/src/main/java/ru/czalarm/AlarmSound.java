@@ -7,11 +7,15 @@ import android.media.MediaPlayer;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
 
 final class AlarmSound {
+    static final int FADE_MS = 20_000;
     private static final Uri SYSTEM_DEFAULT = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
     private static final String FALLBACK_TITLE = "Мелодия CZAlarm";
     private static final AudioAttributes ALARM_AUDIO = new AudioAttributes.Builder()
@@ -22,6 +26,25 @@ final class AlarmSound {
     private final Context context;
     private final Uri fallback;
     private MediaPlayer player;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long started;
+    private final Runnable fade = new Runnable() {
+        @Override public void run() {
+            if (player == null) return;
+            float progress = Math.min(1f, (SystemClock.elapsedRealtime() - started) / (float) FADE_MS);
+            float gain = 0.1f + 0.9f * progress;
+            player.setVolume(gain, gain);
+            if (progress < 1f) handler.postDelayed(this, 100);
+        }
+    };
+
+    static boolean fadeEnabled(Context context) {
+        return prefs(context).getBoolean("fade", false);
+    }
+
+    static void setFade(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean("fade", enabled).apply();
+    }
 
     AlarmSound(Context context) {
         this.context = context.getApplicationContext();
@@ -82,7 +105,12 @@ final class AlarmSound {
             media.setDataSource(context, uri);
             media.setLooping(repeat);
             media.setOnPreparedListener(prepared -> {
-                if (player == prepared) prepared.start();
+                if (player != prepared) return;
+                if (fadeEnabled(context)) {
+                    started = SystemClock.elapsedRealtime();
+                    fade.run();
+                }
+                prepared.start();
             });
             media.setOnCompletionListener(completed -> {
                 if (player == completed) finish(finished);
@@ -113,6 +141,7 @@ final class AlarmSound {
 
     void stop() {
         if (player == null) return;
+        handler.removeCallbacks(fade);
         player.release();
         player = null;
     }

@@ -15,7 +15,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
         AlarmScheduler scheduler = new AlarmScheduler(context);
         if (AlarmScheduler.FIRE.equals(action)) {
             String id = intent.getStringExtra("id");
-            if (scheduler.fire(id, intent.getLongExtra("at", 0))) {
+            if (RingService.TEST_ID.equals(id) || scheduler.fire(id, intent.getLongExtra("at", 0))) {
                 context.startForegroundService(new Intent(context, RingService.class).putExtra("id", id));
             }
         } else {

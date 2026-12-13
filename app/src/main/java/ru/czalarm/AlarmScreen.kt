@@ -38,6 +38,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,26 +82,35 @@ internal class AlarmScreenState(
     val alarms: List<Alarm>,
     val today: LocalDate,
     val permission: PermissionPrompt?,
+    val resume: LocalDate?,
+    val skipped: Alarm?,
 ) {
     val nextAlarm = alarms.filter { it.armedAt != 0L }.minByOrNull { it.armedAt }
 }
 
 internal class PermissionPrompt(val label: String, val request: () -> Unit)
 
-private val alarmColors = lightColorScheme(
-    primary = Color(Ui.PINE),
-    onPrimary = Color(Ui.WHITE),
-    secondaryContainer = Color(Ui.SAGE),
-    onSecondaryContainer = Color(Ui.PINE),
-    background = Color(Ui.PAPER),
-    onBackground = Color(Ui.INK),
-    surface = Color(Ui.CARD),
-    surfaceContainer = Color(Ui.CARD),
-    onSurface = Color(Ui.INK),
-    onSurfaceVariant = Color(Ui.MUTED),
-    outline = Color(0xff80887d),
-    outlineVariant = Color(Ui.LINE),
-)
+@Composable
+private fun alarmColors(): androidx.compose.material3.ColorScheme {
+    val context = LocalContext.current
+    val dark = Ui.dark(context)
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    fun tone(color: Int) = Color(Ui.tone(context, color))
+    return base.copy(
+        primary = tone(Ui.PINE),
+        onPrimary = tone(Ui.WHITE),
+        secondaryContainer = tone(Ui.SAGE),
+        onSecondaryContainer = tone(Ui.PINE),
+        background = tone(Ui.PAPER),
+        onBackground = tone(Ui.INK),
+        surface = tone(Ui.CARD),
+        surfaceContainer = tone(Ui.CARD),
+        onSurface = tone(Ui.INK),
+        onSurfaceVariant = tone(Ui.MUTED),
+        outline = Color(0xff80887d),
+        outlineVariant = tone(Ui.LINE),
+    )
+}
 
 @Composable
 internal fun AlarmScreen(
@@ -103,10 +118,23 @@ internal fun AlarmScreen(
     onEdit: (Alarm?) -> Unit,
     onToggle: (Alarm, Boolean) -> Unit,
     onSkip: (Alarm) -> Unit,
+    onUndo: (Alarm) -> Unit,
+    onExpire: () -> Unit,
+    onVacation: () -> Unit,
+    onTheme: () -> Unit,
+    onDiagnostics: () -> Unit,
     onSound: () -> Unit,
     onUpdates: () -> Unit,
 ) {
-    MaterialTheme(colorScheme = alarmColors) {
+    val messages = remember { SnackbarHostState() }
+    LaunchedEffect(state.skipped) {
+        val skipped = state.skipped ?: return@LaunchedEffect
+        val result = messages.showSnackbar(
+            "Звонок пропущен", "Отменить", duration = SnackbarDuration.Long
+        )
+        if (result == SnackbarResult.ActionPerformed) onUndo(skipped) else onExpire()
+    }
+    MaterialTheme(colorScheme = alarmColors()) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
@@ -115,7 +143,14 @@ internal fun AlarmScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "header") {
-                        AlarmHeader(state.today, onSound, onUpdates)
+                        AlarmHeader(state.today, onSound, onUpdates, onVacation, onTheme, onDiagnostics)
+                    }
+                    state.resume?.let { resume ->
+                        item(key = "vacation") {
+                            FilledTonalButton(onClick = onVacation, modifier = Modifier.fillMaxWidth()) {
+                                Text("Отпуск · возобновление ${Ui.date(resume)}", textAlign = TextAlign.Center)
+                            }
+                        }
                     }
                     state.permission?.let { prompt ->
                         item(key = "permission") {
@@ -160,16 +195,20 @@ internal fun AlarmScreen(
                         }
                     }
                     item(key = "week") {
-                        WeekStrip(state.alarms, state.today)
+                        WeekStrip(state.alarms, state.today, state.resume)
                     }
                 }
+                SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
             }
         }
     }
 }
 
 @Composable
-private fun AlarmHeader(today: LocalDate, onSound: () -> Unit, onUpdates: () -> Unit) {
+private fun AlarmHeader(
+    today: LocalDate, onSound: () -> Unit, onUpdates: () -> Unit,
+    onVacation: () -> Unit, onTheme: () -> Unit, onDiagnostics: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
@@ -204,6 +243,18 @@ private fun AlarmHeader(today: LocalDate, onSound: () -> Unit, onUpdates: () -> 
                         menuOpen = false
                         onSound()
                     })
+                    DropdownMenuItem(text = { Text("Режим отпуска") }, onClick = {
+                        menuOpen = false
+                        onVacation()
+                    })
+                    DropdownMenuItem(text = { Text("Тема") }, onClick = {
+                        menuOpen = false
+                        onTheme()
+                    })
+                    DropdownMenuItem(text = { Text("Диагностика") }, onClick = {
+                        menuOpen = false
+                        onDiagnostics()
+                    })
                     DropdownMenuItem(text = { Text("Обновления") }, onClick = {
                         menuOpen = false
                         onUpdates()
@@ -229,7 +280,7 @@ private fun NextAlarmCard(state: AlarmScreenState, onEdit: (Alarm) -> Unit, onSk
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.primary, contentColor = colors.onPrimary),
+        colors = CardDefaults.cardColors(containerColor = Color(Ui.PINE), contentColor = Color(Ui.WHITE)),
     ) {
         val edit = if (next != null) {
             Modifier.clickable(role = Role.Button, onClickLabel = "Изменить") { onEdit(next) }
@@ -368,7 +419,7 @@ private fun AlarmRow(alarm: Alarm, onEdit: () -> Unit, onToggle: (Boolean) -> Un
                 modifier = Modifier.semantics { contentDescription = "Будильник «${alarm.label}»" },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = colors.onPrimary,
-                    checkedTrackColor = Color(0xff42604d),
+                    checkedTrackColor = if (Ui.dark(LocalContext.current)) colors.primary else Color(0xff42604d),
                     uncheckedThumbColor = colors.onSurfaceVariant,
                     uncheckedTrackColor = colors.secondaryContainer,
                     uncheckedBorderColor = colors.outline,
@@ -405,7 +456,7 @@ private fun AlarmLabels(alarm: Alarm) {
 }
 
 @Composable
-private fun WeekStrip(alarms: List<Alarm>, today: LocalDate) {
+private fun WeekStrip(alarms: List<Alarm>, today: LocalDate, resume: LocalDate?) {
     val colors = MaterialTheme.colorScheme
     val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
     OutlinedCard(
@@ -421,7 +472,7 @@ private fun WeekStrip(alarms: List<Alarm>, today: LocalDate) {
             Ui.DAYS.forEachIndexed { index, weekday ->
                 val date = monday.plusDays(index.toLong())
                 val isToday = date == today
-                val hasAlarm = alarms.any {
+                val hasAlarm = (resume == null || date >= resume) && alarms.any {
                     it.enabled && date != it.firedDate && date !in it.skippedDates && (it.days and (1 shl index)) != 0
                 }
                 Column(

@@ -62,8 +62,8 @@ final class AlarmEditor {
         space(form, 13);
 
         EditText name = new EditText(context);
-        name.setTextColor(INK);
-        name.setHintTextColor(MUTED);
+        name.setTextColor(tone(context, INK));
+        name.setHintTextColor(tone(context, MUTED));
         name.setTextSize(16);
         name.setSingleLine();
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -106,7 +106,7 @@ final class AlarmEditor {
         EditText interval = new EditText(context);
         interval.setId(View.generateViewId());
         intervalLabel.setLabelFor(interval.getId());
-        interval.setTextColor(INK);
+        interval.setTextColor(tone(context, INK));
         interval.setTextSize(20);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
         interval.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3)});
@@ -167,7 +167,7 @@ final class AlarmEditor {
     private void styleDay(TextView day, int flag) {
         boolean active = (days & flag) != 0;
         surface(day, active ? PINE : CARD, 9, active ? 0 : LINE, true);
-        day.setTextColor(active ? WHITE : INK);
+        day.setTextColor(tone(context, active ? WHITE : INK));
         day.setSelected(active);
     }
 }

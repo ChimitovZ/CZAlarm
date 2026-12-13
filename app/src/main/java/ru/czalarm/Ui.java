@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -40,15 +41,60 @@ final class Ui {
 
     private Ui() {}
 
+    private static SharedPreferences appearance;
+
+    private static SharedPreferences appearance(Context context) {
+        if (appearance == null) {
+            appearance = context.getApplicationContext().createDeviceProtectedStorageContext()
+                    .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        }
+        return appearance;
+    }
+
+    static int themeMode(Context context) {
+        return appearance(context).getInt("mode", 0);
+    }
+
+    static void setThemeMode(Context context, int mode) {
+        appearance(context).edit().putInt("mode", mode).apply();
+    }
+
+    static boolean dark(Context context) {
+        int mode = themeMode(context);
+        return mode == 2 || (mode == 0 && (context.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    static void applyTheme(Activity activity) {
+        if (dark(activity)) activity.setTheme(R.style.DarkTheme);
+    }
+
+    static int tone(Context context, int color) {
+        if (!dark(context)) return color;
+        return switch (color) {
+            case PAPER -> Color.BLACK;
+            case CARD -> 0xff151b17;
+            case INK -> 0xffeff5ed;
+            case MUTED -> 0xffb5c3b8;
+            case PINE -> 0xffa7d7b5;
+            case SAGE -> 0xff253b30;
+            case WHITE -> 0xff102b1c;
+            case LINE -> 0xff394b40;
+            case 0xff86453b -> 0xffffb4a9;
+            default -> color;
+        };
+    }
+
     static int dp(Context context, float value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
     static GradientDrawable shape(Context context, int color, int radius, int stroke) {
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
+        drawable.setColor(tone(context, color));
         drawable.setCornerRadius(dp(context, radius));
-        if (stroke != 0) drawable.setStroke(dp(context, 1), stroke);
+        if (stroke != 0) drawable.setStroke(dp(context, 1), tone(context, stroke));
         return drawable;
     }
 
@@ -73,9 +119,9 @@ final class Ui {
         } else {
             window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                    | (dark(activity) ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
         }
-        content.setBackgroundColor(PAPER);
+        content.setBackgroundColor(tone(activity, PAPER));
         content.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
@@ -92,7 +138,7 @@ final class Ui {
             WindowInsetsController controller = window.getInsetsController();
             int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if (controller != null) controller.setSystemBarsAppearance(lightBars, lightBars);
+            if (controller != null) controller.setSystemBarsAppearance(dark(activity) ? 0 : lightBars, lightBars);
         }
         content.requestApplyInsets();
     }
@@ -117,7 +163,7 @@ final class Ui {
         TextView view = new TextView(context);
         view.setText(text);
         view.setTextSize(size);
-        view.setTextColor(color);
+        view.setTextColor(tone(context, color));
         view.setTypeface(Typeface.create(family, Typeface.NORMAL));
         return view;
     }
@@ -190,7 +236,7 @@ final class Ui {
             super(context);
             this.plus = plus;
             this.size = size;
-            paint.setColor(color);
+            paint.setColor(tone(context, color));
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeWidth(1.5f);

@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class RingService extends Service {
+    static final String TEST_ID = "diagnostic";
     static final String CHANNEL = "ringing";
     static final String SNOOZE = "ru.czalarm.SNOOZE";
     static final String RING_CHANGED = "ru.czalarm.RING_CHANGED";
@@ -67,6 +68,10 @@ public final class RingService extends Service {
         if (session != null && session.equals(session())) running.resolve(true);
     }
 
+    static void snooze(String session, int minutes) {
+        if (session != null && session.equals(session())) running.resolve(true, minutes);
+    }
+
     static void dismiss(String session) {
         if (session != null && session.equals(session())) running.resolve(false);
     }
@@ -105,9 +110,16 @@ public final class RingService extends Service {
             session = UUID.randomUUID().toString();
             running = this;
         }
-        Alarm alarm = intent == null ? null
-                : AlarmStore.find(new AlarmStore(this).read(), intent.getStringExtra("id"));
-        if (alarm != null && alarm.enabled) ringing.put(alarm.id, alarm);
+        String id = intent == null ? null : intent.getStringExtra("id");
+        if (TEST_ID.equals(id)) {
+            if (ringing.isEmpty()) ringing.put(id, new Alarm(id, "Проверка будильника", 0, 0, 0, 0, true));
+        } else {
+            Alarm alarm = AlarmStore.find(new AlarmStore(this).read(), id);
+            if (alarm != null && alarm.enabled) {
+                ringing.remove(TEST_ID);
+                ringing.put(id, alarm);
+            }
+        }
 
         ensureChannel(this);
         startForeground(NOTIFICATION_ID, notification());
@@ -142,8 +154,10 @@ public final class RingService extends Service {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(show)
-                .setFullScreenIntent(show, true)
-                .addAction(new Notification.Action.Builder(null, "Отложить", snooze).build());
+                .setFullScreenIntent(show, true);
+        if (!ringing.containsKey(TEST_ID)) {
+            builder.addAction(new Notification.Action.Builder(null, "Отложить", snooze).build());
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
@@ -189,7 +203,13 @@ public final class RingService extends Service {
     }
 
     private void resolve(boolean snooze) {
-        new AlarmScheduler(this).resolve(ringing.keySet(), snooze);
+        resolve(snooze, 0);
+    }
+
+    private void resolve(boolean snooze, int minutes) {
+        if (!ringing.containsKey(TEST_ID)) {
+            new AlarmScheduler(this).resolve(ringing.keySet(), snooze, minutes);
+        }
         endRing();
     }
 

@@ -47,6 +47,7 @@ public final class SoundSettingsActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle saved) {
+        Ui.applyTheme(this);
         super.onCreate(saved);
         audio = getSystemService(AudioManager.class);
         preview = new AlarmSound(this);
@@ -67,6 +68,20 @@ public final class SoundSettingsActivity extends Activity {
         body.addView(melodyPanel(), -1, -2);
         space(body, 12);
         body.addView(volumePanel(), -1, -2);
+        space(body, 12);
+        LinearLayout fadePanel = panel();
+        android.widget.Switch fade = new android.widget.Switch(this);
+        fade.setText("Плавное нарастание");
+        fade.setTextSize(17);
+        fade.setMinHeight(dp(this, 48));
+        fade.setChecked(AlarmSound.fadeEnabled(this));
+        fade.setOnCheckedChangeListener((button, checked) -> {
+            stopPreview();
+            AlarmSound.setFade(this, checked);
+        });
+        fadePanel.addView(fade, -1, -2);
+        fadePanel.addView(text(this, "От 10% до выбранной громкости за 20 секунд", 14, MUTED, "sans-serif"));
+        body.addView(fadePanel, -1, -2);
         attach(this, screen);
     }
 
@@ -113,8 +128,9 @@ public final class SoundSettingsActivity extends Activity {
             } else if (RingService.session() == null) {
                 previewing = true;
                 previewButton.setText("Остановить");
-                handler.postDelayed(previewTimeout, PREVIEW_LENGTH_MS);
-                preview.play(false, this::stopPreview);
+                boolean fade = AlarmSound.fadeEnabled(this);
+                handler.postDelayed(previewTimeout, fade ? AlarmSound.FADE_MS + 2_000 : PREVIEW_LENGTH_MS);
+                preview.play(fade, this::stopPreview);
             }
         });
         panel.addView(previewButton, -1, -2);
@@ -137,8 +153,8 @@ public final class SoundSettingsActivity extends Activity {
         slider.setMax(audio.getStreamMaxVolume(ALARM_STREAM));
         slider.setKeyProgressIncrement(1);
         slider.setContentDescription("Системная громкость будильников");
-        slider.setProgressTintList(ColorStateList.valueOf(PINE));
-        slider.setThumbTintList(ColorStateList.valueOf(PINE));
+        slider.setProgressTintList(ColorStateList.valueOf(tone(this, PINE)));
+        slider.setThumbTintList(ColorStateList.valueOf(tone(this, PINE)));
         slider.setEnabled(!audio.isVolumeFixed());
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
