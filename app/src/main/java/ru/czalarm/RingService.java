@@ -6,10 +6,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
@@ -32,24 +30,17 @@ public final class RingService extends Service {
     static final String SNOOZE = "ru.czalarm.SNOOZE";
     static final String RING_CHANGED = "ru.czalarm.RING_CHANGED";
     private static final int NOTIFICATION_ID = 1;
-    private static final long RING_LENGTH_MS = 55_000;
+    private static final long TEST_LENGTH_MS = 60_000;
     private static RingService running;
 
     private final Map<String, Alarm> ringing = new LinkedHashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::endRing;
-    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            resolve(true);
-        }
-    };
 
     private String session;
     private AlarmSound sound;
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
-    private boolean watchingScreen;
 
     static String session() {
         return running == null ? null : running.session;
@@ -127,12 +118,15 @@ public final class RingService extends Service {
             endRing();
             return START_NOT_STICKY;
         }
-        if (!watchingScreen) {
+        if (sound == null) {
             beginRing();
             showOnUnlockedScreen();
         }
         handler.removeCallbacks(timeout);
-        handler.postDelayed(timeout, RING_LENGTH_MS);
+        boolean testing = ringing.containsKey(TEST_ID);
+        if (testing) handler.postDelayed(timeout, TEST_LENGTH_MS);
+        // Scheduled repeats renew the lock even at the maximum 120-minute interval.
+        wakeLock.acquire(testing ? TEST_LENGTH_MS + 5_000 : 125 * 60_000L);
         notifyScreen();
         return START_NOT_STICKY;
     }
@@ -180,17 +174,9 @@ public final class RingService extends Service {
     }
 
     private void beginRing() {
-        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(screenOff, filter);
-        }
-        watchingScreen = true;
-
         PowerManager power = getSystemService(PowerManager.class);
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CZAlarm:ring");
-        wakeLock.acquire(2 * RING_LENGTH_MS);
+        wakeLock.setReferenceCounted(false);
         sound = new AlarmSound(this);
         sound.play(true, null);
 
@@ -229,8 +215,6 @@ public final class RingService extends Service {
 
     private void cleanup() {
         handler.removeCallbacks(timeout);
-        if (watchingScreen) unregisterReceiver(screenOff);
-        watchingScreen = false;
         if (sound != null) {
             sound.stop();
             sound = null;

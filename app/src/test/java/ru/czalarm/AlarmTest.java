@@ -10,6 +10,23 @@ public class AlarmTest {
     private static final ZoneId ZONE = ZoneId.of("Asia/Irkutsk");
     private static final LocalDate MONDAY = LocalDate.of(2026, 12, 14);
 
+    @Test public void mediumVolumeRoundsUpAndRespectsDeviceMinimum() {
+        assertEquals(4, SoundSettingsActivity.mediumLevel(0, 7));
+        assertEquals(5, SoundSettingsActivity.mediumLevel(0, 10));
+        assertEquals(6, SoundSettingsActivity.mediumLevel(6, 10));
+    }
+
+    @Test public void repeatDuringLongRingCanStillBeDismissed() {
+        Alarm alarm = alarm(0);
+        long first = at(0, 23, 55);
+        alarm.startRinging(first, first, ZONE);
+        long repeat = alarm.next(first, ZONE, null);
+        assertEquals(at(1, 0, 5), repeat);
+        alarm.startRinging(repeat, repeat, ZONE);
+        alarm.dismiss();
+        assertEquals(0, alarm.next(repeat, ZONE, null));
+    }
+
     private static long at(int days, int hour, int minute) {
         return MONDAY.plusDays(days).atTime(hour, minute).atZone(ZONE).toInstant().toEpochMilli();
     }

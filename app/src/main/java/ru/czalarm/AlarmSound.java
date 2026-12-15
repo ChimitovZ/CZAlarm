@@ -32,7 +32,7 @@ final class AlarmSound {
         @Override public void run() {
             if (player == null) return;
             float progress = Math.min(1f, (SystemClock.elapsedRealtime() - started) / (float) FADE_MS);
-            float gain = 0.1f + 0.9f * progress;
+            float gain = 0.5f + 0.5f * progress;
             player.setVolume(gain, gain);
             if (progress < 1f) handler.postDelayed(this, 100);
         }

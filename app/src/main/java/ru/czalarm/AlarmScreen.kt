@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -48,11 +46,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -91,7 +90,7 @@ internal class AlarmScreenState(
 internal class PermissionPrompt(val label: String, val request: () -> Unit)
 
 @Composable
-private fun alarmColors(): androidx.compose.material3.ColorScheme {
+internal fun alarmColors(): androidx.compose.material3.ColorScheme {
     val context = LocalContext.current
     val dark = Ui.dark(context)
     val base = if (dark) darkColorScheme() else lightColorScheme()
@@ -121,10 +120,7 @@ internal fun AlarmScreen(
     onUndo: (Alarm) -> Unit,
     onExpire: () -> Unit,
     onVacation: () -> Unit,
-    onTheme: () -> Unit,
-    onDiagnostics: () -> Unit,
-    onSound: () -> Unit,
-    onUpdates: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val messages = remember { SnackbarHostState() }
     LaunchedEffect(state.skipped) {
@@ -136,6 +132,7 @@ internal fun AlarmScreen(
     }
     MaterialTheme(colorScheme = alarmColors()) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            HomeBackground()
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
@@ -143,7 +140,7 @@ internal fun AlarmScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "header") {
-                        AlarmHeader(state.today, onSound, onUpdates, onVacation, onTheme, onDiagnostics)
+                        AlarmHeader(state.today, onSettings)
                     }
                     state.resume?.let { resume ->
                         item(key = "vacation") {
@@ -205,12 +202,8 @@ internal fun AlarmScreen(
 }
 
 @Composable
-private fun AlarmHeader(
-    today: LocalDate, onSound: () -> Unit, onUpdates: () -> Unit,
-    onVacation: () -> Unit, onTheme: () -> Unit, onDiagnostics: () -> Unit,
-) {
+private fun AlarmHeader(today: LocalDate, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    var menuOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -229,7 +222,7 @@ private fun AlarmHeader(
             )
             Box {
                 FilledTonalIconButton(
-                    onClick = { menuOpen = true },
+                    onClick = onSettings,
                     modifier = Modifier.size(48.dp),
                     shape = RoundedCornerShape(15.dp),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -237,28 +230,6 @@ private fun AlarmHeader(
                     ),
                 ) {
                     Icon(painterResource(R.drawable.ic_settings), "Настройки")
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("Звук") }, onClick = {
-                        menuOpen = false
-                        onSound()
-                    })
-                    DropdownMenuItem(text = { Text("Режим отпуска") }, onClick = {
-                        menuOpen = false
-                        onVacation()
-                    })
-                    DropdownMenuItem(text = { Text("Тема") }, onClick = {
-                        menuOpen = false
-                        onTheme()
-                    })
-                    DropdownMenuItem(text = { Text("Диагностика") }, onClick = {
-                        menuOpen = false
-                        onDiagnostics()
-                    })
-                    DropdownMenuItem(text = { Text("Обновления") }, onClick = {
-                        menuOpen = false
-                        onUpdates()
-                    })
                 }
             }
         }
@@ -288,8 +259,9 @@ private fun NextAlarmCard(state: AlarmScreenState, onEdit: (Alarm) -> Unit, onSk
             Modifier
         }
         Box(Modifier.fillMaxWidth().then(edit)) {
+            val custom = backgroundImage(Backgrounds.CARD)
             Image(
-                painter = painterResource(R.drawable.dawn),
+                painter = custom?.let { BitmapPainter(it.asImageBitmap()) } ?: painterResource(R.drawable.dawn),
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,

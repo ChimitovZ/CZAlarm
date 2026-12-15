@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.media.AudioManager;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -17,7 +16,6 @@ import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -42,7 +40,8 @@ public final class SoundSettingsActivity extends Activity {
     private TextView melodyTitle;
     private TextView volumeValue;
     private TextView previewButton;
-    private SeekBar slider;
+    private TextView medium;
+    private TextView high;
     private boolean previewing;
 
     @Override
@@ -80,7 +79,7 @@ public final class SoundSettingsActivity extends Activity {
             AlarmSound.setFade(this, checked);
         });
         fadePanel.addView(fade, -1, -2);
-        fadePanel.addView(text(this, "От 10% до выбранной громкости за 20 секунд", 14, MUTED, "sans-serif"));
+        fadePanel.addView(text(this, "От 50% до выбранной громкости за 20 секунд", 14, MUTED, "sans-serif"));
         body.addView(fadePanel, -1, -2);
         attach(this, screen);
     }
@@ -148,34 +147,12 @@ public final class SoundSettingsActivity extends Activity {
         panel.addView(heading, -1, -2);
         space(panel, 4);
 
-        slider = new SeekBar(this);
-        slider.setMin(Build.VERSION.SDK_INT >= 28 ? audio.getStreamMinVolume(ALARM_STREAM) : 0);
-        slider.setMax(audio.getStreamMaxVolume(ALARM_STREAM));
-        slider.setKeyProgressIncrement(1);
-        slider.setContentDescription("Системная громкость будильников");
-        slider.setProgressTintList(ColorStateList.valueOf(tone(this, PINE)));
-        slider.setThumbTintList(ColorStateList.valueOf(tone(this, PINE)));
-        slider.setEnabled(!audio.isVolumeFixed());
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int step, boolean fromUser) {
-                if (!fromUser) return;
-                try {
-                    audio.setStreamVolume(ALARM_STREAM, step, 0);
-                } catch (SecurityException unavailable) {
-                    Toast.makeText(SoundSettingsActivity.this, "Android ограничил изменение громкости",
-                            Toast.LENGTH_SHORT).show();
-                }
-                updateVolume();
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-        panel.addView(slider, -1, dp(this, 48));
+        medium = volumeButton("Средняя", false);
+        high = volumeButton("Высокая", true);
+        panel.addView(medium, -1, -2);
+        space(panel, 6);
+        panel.addView(high, -1, -2);
+        space(panel, 8);
         panel.addView(text(this, "Общая громкость для будильников на телефоне.",
                 14, MUTED, "sans-serif"));
         return panel;
@@ -188,10 +165,36 @@ public final class SoundSettingsActivity extends Activity {
         return panel;
     }
 
+    private TextView volumeButton(String title, boolean maximum) {
+        TextView choice = button(this, title, SAGE, PINE, 13);
+        choice.setEnabled(!audio.isVolumeFixed());
+        choice.setOnClickListener(view -> {
+            int max = audio.getStreamMaxVolume(ALARM_STREAM);
+            try {
+                audio.setStreamVolume(ALARM_STREAM, maximum ? max : mediumLevel(max), 0);
+            } catch (SecurityException unavailable) {
+                Toast.makeText(this, "Android ограничил изменение громкости", Toast.LENGTH_SHORT).show();
+            }
+            updateVolume();
+        });
+        return choice;
+    }
+
+    private int mediumLevel(int max) {
+        int min = Build.VERSION.SDK_INT >= 28 ? audio.getStreamMinVolume(ALARM_STREAM) : 0;
+        return mediumLevel(min, max);
+    }
+
+    static int mediumLevel(int min, int max) {
+        return Math.max(min, (max + 1) / 2);
+    }
+
     private void updateVolume() {
         int level = audio.getStreamVolume(ALARM_STREAM);
-        slider.setProgress(level);
-        volumeValue.setText(getString(R.string.alarm_volume_level, level, slider.getMax()));
+        int max = audio.getStreamMaxVolume(ALARM_STREAM);
+        medium.setText(level == mediumLevel(max) && level < max ? "✓ Средняя" : "Средняя");
+        high.setText(level == max ? "✓ Высокая" : "Высокая");
+        volumeValue.setText(getString(R.string.alarm_volume_level, level, max));
     }
 
     private void chooseMelody() {

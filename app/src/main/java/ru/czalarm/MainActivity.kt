@@ -4,9 +4,6 @@ import android.Manifest
 import android.app.NotificationManager
 import android.app.AlertDialog
 import android.app.DatePickerDialog
-import android.media.AudioManager
-import android.os.PowerManager
-import java.time.Instant
 import java.time.ZoneId
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
@@ -24,6 +21,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,7 +53,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         setContent {
             screenState?.let { state ->
-                AlarmScreen(
+                var settings by rememberSaveable { mutableStateOf(false) }
+                if (settings) SettingsScreen(
+                    state, onBack = { settings = false }, onVacation = ::vacation,
+                    onTheme = ::chooseTheme, onTest = ::testAlarm,
+                ) else AlarmScreen(
                     state = state,
                     onEdit = ::editAlarm,
                     onToggle = ::toggleAlarm,
@@ -66,10 +68,7 @@ class MainActivity : ComponentActivity() {
                         refreshScreen()
                     },
                     onVacation = ::vacation,
-                    onTheme = ::chooseTheme,
-                    onDiagnostics = ::diagnostics,
-                    onSound = { startActivity(Intent(this, SoundSettingsActivity::class.java)) },
-                    onUpdates = { startActivity(Intent(this, UpdateActivity::class.java)) },
+                    onSettings = { settings = true },
                 )
             }
         }
@@ -178,53 +177,13 @@ class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
-    private fun diagnostics() {
-        val manager = getSystemService(NotificationManager::class.java)
-        val audio = getSystemService(AudioManager::class.java)
-        val power = getSystemService(PowerManager::class.java)
-        val volume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-        val alarms = scheduler.load().filter { it.enabled }
-        val next = alarms.minOfOrNull { it.armedAt }
-        val overlayAllowed = Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this)
-        val schedule = when {
-            next == null -> "Нет включённых будильников"
-            !scheduler.canSchedule() || next <= System.currentTimeMillis() -> "Проверьте расписание и разрешения"
-            else -> {
-                val time = Instant.ofEpochMilli(next).atZone(ZoneId.systemDefault())
-                "По расписанию · ${Ui.date(time.toLocalDate())}, ${Ui.time(time.hour, time.minute)}"
-            }
+    private fun testAlarm() {
+        val message = when {
+            RingService.session() != null -> "Сначала завершите текущий звонок"
+            scheduler.scheduleTest() -> "Проверка через 10 секунд. Можно заблокировать экран"
+            else -> "Не удалось запланировать проверку. Разрешите точные будильники"
         }
-        val report = listOf(
-            if (scheduler.canSchedule()) "Точные будильники разрешены" else "Нет разрешения на точные будильники",
-            when {
-                !manager.areNotificationsEnabled() -> "Уведомления отключены"
-                RingService.ensureChannel(this).importance < NotificationManager.IMPORTANCE_HIGH ->
-                    "Уведомления сигнала ограничены"
-                else -> "Уведомления включены"
-            },
-            if (needsFullScreenPermission(manager)) "Полноэкранный показ запрещён" else "Полноэкранный показ разрешён",
-            if (overlayAllowed) "Показ поверх приложений разрешён" else "Показ поверх приложений ограничен",
-            when {
-                audio.isStreamMute(AudioManager.STREAM_ALARM) || volume == 0 -> "Звук будильника выключен"
-                volume * 4 <= max -> "Низкая громкость · $volume из $max"
-                else -> "Громкость будильника · $volume из $max"
-            },
-            if (power.isIgnoringBatteryOptimizations(packageName)) "Оптимизация батареи отключена"
-                else "Оптимизация батареи включена",
-            schedule,
-            "Проверка работает и в отпуске. При совпадении с будильником прозвучит обычный сигнал."
-        )
-        AlertDialog.Builder(this).setTitle("Диагностика будильника")
-            .setMessage(report.joinToString("\n\n"))
-            .setPositiveButton("Проверить через 10 секунд") { _, _ ->
-                val message = when {
-                    RingService.session() != null -> "Сначала завершите текущий звонок"
-                    scheduler.scheduleTest() -> "Проверка через 10 секунд. Можно заблокировать экран"
-                    else -> "Не удалось запланировать проверку. Разрешите точные будильники"
-                }
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-            }.setNegativeButton("Закрыть", null).show()
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun permissionPrompt(): PermissionPrompt? {

@@ -50,6 +50,14 @@ public final class RingActivity extends Activity {
         }
 
         FrameLayout screen = new FrameLayout(this);
+        android.graphics.Bitmap background = Backgrounds.RING.read(this);
+        if (background != null) {
+            android.widget.ImageView image = new android.widget.ImageView(this);
+            image.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(background);
+            image.setAlpha(0.32f);
+            screen.addView(image, -1, -1);
+        }
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         screen.addView(scroll, centered(this, -1, Gravity.CENTER));
